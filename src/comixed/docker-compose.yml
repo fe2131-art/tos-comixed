@@ -13,13 +13,20 @@
 #   (/app/comixed-release/bin/docker-run.sh, which only calls
 #   run.sh) never reads PUID or PGID — verified in the 4.0.1
 #   release zip. Non-root is achieved with compose
-#   user: 1000:1000 plus HOME=/config, so Java's user.home
-#   points into the app data folder: the H2 database lands at
-#   /config/.comixed/comixed, the image cache at
-#   /config/image-cache, extensions at /config/extensions.
+#   user: 1000:1000 plus HOME=/config and JDBCURL below.
+#   HOME alone does NOT move the H2 database: Java's
+#   user.home comes from /etc/passwd (uid 1000 is the
+#   image's ubuntu user, home /home/ubuntu, root-owned
+#   750), not from $HOME — boot check run 1 proved it
+#   (H2 tried /home/ubuntu/.comixed and failed). The
+#   upstream-supported JDBCURL env var (run.sh passes it as
+#   --spring.datasource.url) pins the database to
+#   /config/.comixed/comixed. The image cache lands at
+#   /config/image-cache and extensions at /config/extensions
+#   via the entrypoint's -c /config flag.
 #   The stock entrypoint runs unchanged (no wrapper needed:
-#   run.sh only reads the jar and writes under $HOME/.comixed
-#   and /config; it never chowns, useradds or needs root).
+#   run.sh only reads the jar and writes under /config and
+#   /library; it never chowns, useradds or needs root).
 # - The first person to log in becomes the administrator
 #   (QUICKSTART: "The First Account Is The Administrator").
 #   There is no fixed default login.
@@ -41,9 +48,17 @@ services:
     container_name: __APP_ID__
     restart: unless-stopped
     environment:
-      # HOME points Java's user.home into the app data folder
-      # (see header note): H2 database, log and image cache.
+      # HOME points bash-level ~ into the app data folder.
+      # It does NOT move Java's user.home (passwd-derived),
+      # so the H2 database is pinned with JDBCURL below.
       - HOME=/config
+      # JDBCURL pins the embedded H2 database to
+      # /config/.comixed/comixed (run.sh passes it as
+      # --spring.datasource.url). Without it the upstream
+      # default jdbc:h2:file:~/.comixed/comixed resolves
+      # against Java's user.home (/home/ubuntu, root-owned)
+      # and the server dies at startup.
+      - JDBCURL=jdbc:h2:file:/config/.comixed/comixed
       - TZ=Etc/UTC
     volumes:
       - /Volume1/DockerAppData/__APP_ID__/library:/library
