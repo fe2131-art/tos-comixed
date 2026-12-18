@@ -1,0 +1,65 @@
+# ============================================================
+# ComiXed 4.0.1 (#918, wave88)
+# - Upstream image comixed/comixed:4.0.1 (Hub tag verified
+#   2026-12-18: manifest sha256:cbe86e568b69...; amd64
+#   491,442,592 B / arm64 489,320,642 B; pushed 2026-11-27).
+#   GPL-3.0 (see upstream-LICENSE.txt, 35,141 B).
+# - Single container, one published port: the web UI (7171
+#   inside the container, server.port=7171 in the jar) at
+#   http://<NAS>:19533/. No external database: the embedded H2
+#   database is the upstream default
+#   (spring.datasource.url=jdbc:h2:file:~/.comixed/comixed).
+# - PUID/PGID are NOT set: the upstream entrypoint
+#   (/app/comixed-release/bin/docker-run.sh, which only calls
+#   run.sh) never reads PUID or PGID — verified in the 4.0.1
+#   release zip. Non-root is achieved with compose
+#   user: 1000:1000 plus HOME=/config, so Java's user.home
+#   points into the app data folder: the H2 database lands at
+#   /config/.comixed/comixed, the image cache at
+#   /config/image-cache, extensions at /config/extensions.
+#   The stock entrypoint runs unchanged (no wrapper needed:
+#   run.sh only reads the jar and writes under $HOME/.comixed
+#   and /config; it never chowns, useradds or needs root).
+# - The first person to log in becomes the administrator
+#   (QUICKSTART: "The First Account Is The Administrator").
+#   There is no fixed default login.
+# - No HEALTHCHECK in the upstream Dockerfile and no
+#   curl/wget in the image (temurin:25-jre + bash only), so
+#   the compose adds a bash /dev/tcp probe of GET / (the
+#   same probe style as Qdrant #15 / CloudBeaver #30).
+# - No secrets are set here on purpose: the app has no
+#   required secret env var. Note the upstream jar ships a
+#   fixed default JWT signing key
+#   (comixed.auth.jwt-signing-key); an admin who wants a
+#   private key can override it in /config/application.properties.
+# ============================================================
+version: "3.8"
+
+services:
+  __APP_ID__:
+    image: comixed/comixed:4.0.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    environment:
+      # HOME points Java's user.home into the app data folder
+      # (see header note): H2 database, log and image cache.
+      - HOME=/config
+      - TZ=Etc/UTC
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/library:/library
+      - /Volume1/DockerAppData/__APP_ID__/imports:/imports
+      - /Volume1/DockerAppData/__APP_ID__/config:/config
+    ports:
+      - "19533:7171"
+    user: "1000:1000"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7171;printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3;grep -q 200 <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 19533
+    protocol: http
